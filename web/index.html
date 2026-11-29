@@ -922,15 +922,30 @@
   // GitHub issue "Add word: <word>" for review.
   const WORD_REQUEST_URL = "https://word-request.akindelesayyidah.workers.dev/";
 
+  /**
+   * The spam-check pass. Turnstile makes it in the background, and remakes it after each
+   * request, so wait up to 10 seconds for it instead of sending an empty one.
+   */
+  async function spamCheckToken() {
+    if (!window.turnstile) return "";
+    for (let i = 0; i < 50; i++) {
+      const token = turnstile.getResponse();
+      if (token) return token;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    return "";
+  }
+
   /** Send a word request; resolves to true if the Worker accepted it. */
   async function submitWordRequest(word) {
     try {
-      const token = window.turnstile ? turnstile.getResponse() || "" : "";
+      const token = await spamCheckToken();
       const res = await fetch(WORD_REQUEST_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ word, token }),
       });
+      if (!res.ok) console.warn("Word request refused:", res.status, await res.text());
       return res.ok;
     } catch (e) {
       return false; // offline, or the Worker is down

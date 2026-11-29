@@ -3,6 +3,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&family=Inter:wght@400;500;600&display=swap">
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <style>
   /* Layout: the letter grid on the left, the word list beside it (below it on phones). Warm paper look with serif letters. */
   :root {
@@ -291,6 +292,38 @@
   }
   .loading { color: var(--muted); text-align: center; }
 
+  /* ---------- request a missing word ---------- */
+  .request {
+    background: var(--surface);
+    border: 1px dashed var(--line);
+    border-radius: 12px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .request h3 { margin: 0; font-family: var(--font-display); font-size: 1rem; font-weight: 700; }
+  .request-help { margin: 0; color: var(--muted); font-size: 0.85rem; }
+  .request-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .request-row .cf-turnstile { flex-basis: 100%; }
+  .request-row .cf-turnstile:empty { display: none; } /* no gap while the spam check is invisible */
+  .request-row input {
+    flex: 1;
+    min-width: 0;
+    font: 600 1rem var(--font-display);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 10px;
+    min-height: 44px;
+  }
+  .request-row input::placeholder { text-transform: none; letter-spacing: 0; font-family: var(--font-body); font-weight: 400; color: var(--muted); }
+  .request-row input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .request-msg { margin: 0; font-size: 0.85rem; color: var(--muted); min-height: 1.3em; }
+
   /* ---------- side-by-side layout ---------- */
   /* Phones: the word list sits below the grid. Wide screens: it sits to the right and scrolls on its own. */
   .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
@@ -423,6 +456,19 @@
       </div>
       <p class="stale-note" id="stale-note" hidden>The grid has changed since you solved it. Press Solve to update this list.</p>
       <div class="groups" id="groups"></div>
+
+      <section class="request" id="request" aria-labelledby="request-title" hidden>
+        <h3 id="request-title">Missing a word?</h3>
+        <p class="request-help">Found a word that isn't in the list? Ask for it to be added.</p>
+        <form class="request-row" id="request-form" novalidate>
+          <input id="request-input" type="text" aria-label="Word to add" placeholder="Type the word"
+                 maxlength="16" autocomplete="off" autocapitalize="characters" autocorrect="off"
+                 spellcheck="false" enterkeyhint="send">
+          <button type="submit">Submit</button>
+          <div class="cf-turnstile" data-sitekey="0x4AAAAAAGYnakaQdHLW8HFz" data-appearance="interaction-only" data-theme="auto"></div>
+        </form>
+        <p class="request-msg" id="request-msg" aria-live="polite"></p>
+      </section>
     </div>
   </section>
   </div>
@@ -745,6 +791,7 @@
     const container = $("groups");
     container.innerHTML = "";
     $("list-tools").hidden = solvedKey === null;
+    $("request").hidden = solvedKey === null;
     if (solvedKey === null) {
       $("results-title").textContent = "Words";
       $("results-summary").textContent = "Fill in every square and press Solve. The words will show up here.";
@@ -870,6 +917,59 @@
   updateThemeButton();
 
   $("sort").value = sortMode;
+  // ---------- request a missing word ----------
+  // Requests go to a Cloudflare Worker, which checks the Turnstile spam token and opens a
+  // GitHub issue "Add word: <word>" for review.
+  const WORD_REQUEST_URL = "https://wordsearchsolver.akindelesayyidah.workers.dev/";
+
+  /** Send a word request; resolves to true if the Worker accepted it. */
+  async function submitWordRequest(word) {
+    try {
+      const token = window.turnstile ? turnstile.getResponse() || "" : "";
+      const res = await fetch(WORD_REQUEST_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ word, token }),
+      });
+      return res.ok;
+    } catch (e) {
+      return false; // offline, or the Worker is down
+    } finally {
+      if (window.turnstile) turnstile.reset(); // each spam-check pass can only be used once
+    }
+  }
+
+  $("request-input").addEventListener("input", () => {
+    const box = $("request-input");
+    const clean = cleanFilter(box.value);
+    if (box.value !== clean) box.value = clean; // letters only
+    $("request-msg").textContent = "";
+  });
+
+  $("request-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const word = cleanFilter($("request-input").value);
+    const say = (text) => { $("request-msg").textContent = text; };
+    if (!word) return say("Type a word first.");
+    if (word.length < 4) return say("Words need at least 4 letters.");
+    if (bank && bank.words.has(word)) {
+      return say(foundWords.has(word)
+        ? `${word} is already in the list above.`
+        : `${word} is already in the dictionary, but it can't be traced in this grid.`);
+    }
+    const button = $("request-form").querySelector("button");
+    button.disabled = true; // no double sends while waiting
+    say(`Sending ${word}…`);
+    const sent = await submitWordRequest(word);
+    button.disabled = false;
+    if (sent) {
+      say(`Thanks! ${word} has been sent for review.`);
+      $("request-input").value = "";
+    } else {
+      say(`Couldn't send ${word} right now. Please try again in a moment.`);
+    }
+  });
+
   // The filter box takes letters only; anything else is dropped as it's typed or pasted.
   function cleanFilter(text) {
     return text.replace(/[^a-z]/gi, "").toUpperCase();

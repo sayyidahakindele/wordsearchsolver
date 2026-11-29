@@ -920,7 +920,7 @@
   // ---------- request a missing word ----------
   // Requests go to a Cloudflare Worker, which checks the Turnstile spam token and opens a
   // GitHub issue "Add word: <word>" for review.
-  const WORD_REQUEST_URL = "https://wordsearchsolver.akindelesayyidah.workers.dev/";
+  const WORD_REQUEST_URL = "https://word-request.akindelesayyidah.workers.dev/";
 
   /** Send a word request; resolves to true if the Worker accepted it. */
   async function submitWordRequest(word) {

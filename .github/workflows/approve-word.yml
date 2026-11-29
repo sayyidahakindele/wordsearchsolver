@@ -1,0 +1,72 @@
+# When a "Add word: <word>" issue gets the "approved" label, add the word to words.txt
+# (keeping it in alphabetical order), redeploy the site, and close the issue.
+# Only people with write access to the repo can add labels, so only you can approve words.
+name: Add approved word
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write   # commit to words.txt
+  issues: write     # comment on and close the issue
+  actions: write    # start the site deploy
+
+concurrency:
+  group: words-txt  # approve several at once and they take turns, so pushes don't clash
+  cancel-in-progress: false
+
+jobs:
+  add-word:
+    if: github.event.label.name == 'approved' && startsWith(github.event.issue.title, 'Add word:')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Add the word to words.txt in alphabetical order
+        id: add
+        env:
+          TITLE: ${{ github.event.issue.title }}  # passed as a variable, never pasted into the script
+        run: |
+          python3 - <<'PY'
+          import os, re, sys, bisect
+          word = os.environ["TITLE"].split(":", 1)[1].strip().lower()
+          if not re.fullmatch(r"[a-z]{4,16}", word):
+              sys.exit(f"Not a valid word: {word!r}")
+          with open("words.txt") as f:
+              words = f.read().split()
+          added = word not in words
+          if added:
+              bisect.insort(words, word)
+              with open("words.txt", "w", newline="\n") as f:
+                  f.write("\n".join(words) + "\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"word={word}\nadded={'yes' if added else 'no'}\n")
+          PY
+
+      # A push made by this workflow doesn't trigger pages.yml on its own, so start it directly.
+      - name: Commit and redeploy the site
+        if: steps.add.outputs.added == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORD: ${{ steps.add.outputs.word }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Add word: $WORD"
+          git push
+          gh workflow run pages.yml --ref main
+
+      - name: Close the request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORD: ${{ steps.add.outputs.word }}
+          ADDED: ${{ steps.add.outputs.added }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ "$ADDED" = "yes" ]; then
+            msg="Added **$WORD** to the word list. It will be live on the site in a minute or two."
+          else
+            msg="**$WORD** was already in the word list, so nothing changed."
+          fi
+          gh issue close "$NUMBER" --repo "$GITHUB_REPOSITORY" --comment "$msg"

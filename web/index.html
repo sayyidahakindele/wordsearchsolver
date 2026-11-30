@@ -175,6 +175,7 @@
     pointer-events: none;
     overflow: visible;
   }
+  .path-line .path-num { fill: var(--accent-ink); font-family: var(--font-body); font-weight: 700; }
   .path-line polyline {
     fill: none;
     stroke: var(--ink);
@@ -182,23 +183,6 @@
     stroke-linejoin: round;
     opacity: 0.45;
   }
-
-  .search { display: flex; flex-direction: column; gap: 6px; }
-  .search input {
-    font: 600 1rem var(--font-display);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--ink);
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 0 12px;
-    min-height: 44px;
-    width: 100%;
-  }
-  .search input::placeholder { text-transform: none; letter-spacing: 0; font-family: var(--font-body); font-weight: 400; color: var(--muted); }
-  .search input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .search-msg { margin: 0; font-size: 0.85rem; color: var(--muted); min-height: 1.3em; }
 
   .hint { color: var(--muted); font-size: 0.85rem; margin: 0; text-align: center; }
   .status {
@@ -413,14 +397,6 @@
       <div class="status">
         <span id="fill-status"></span>
         <span id="bank-status">Loading word list…</span>
-      </div>
-
-      <div class="search" id="search" hidden>
-        <label class="field" for="search-input">Find a word</label>
-        <input id="search-input" type="search" autocomplete="off" autocapitalize="characters"
-               autocorrect="off" spellcheck="false" enterkeyhint="done"
-               placeholder="Type a word to see its path">
-        <p class="search-msg" id="search-msg" aria-live="polite"></p>
       </div>
 
       <button type="button" class="primary" id="solve" hidden>Solve</button>
@@ -683,10 +659,11 @@
     $("solve").textContent = bank ? "Solve" : "Loading word list…";
     $("example-note").hidden = !state.example;
     $("stale-note").hidden = solvedKey === null || solvedKey === JSON.stringify(currentGrid());
-    runSearch();
+    showPath();
   }
 
-  // ---------- find a word ----------
+  // ---------- word paths ----------
+  let shownWord = ""; // the word (clicked in the results list) whose path is shown
   let pathCells = []; // tile indexes of the highlighted word, in order
   let solvedKey = null; // the grid the results list was made from
   let crossedWords = new Set(); // words crossed out in the current results list
@@ -705,19 +682,10 @@
     return grid;
   }
 
-  function runSearch() {
-    const full = isFull();
-    $("search").hidden = !full;
-    const word = $("search-input").value.replace(/[^a-z]/gi, "").toUpperCase();
-    let path = null;
-    let msg = "";
-    if (full && word) {
-      path = findPath(currentGrid(), word);
-      msg = path
-        ? `Found ${word}, starting at row ${path[0][0] + 1}, column ${path[0][1] + 1}.`
-        : `${word} can't be traced through touching squares in this grid.`;
-    }
-    $("search-msg").textContent = msg;
+  /** Highlight shownWord's path in the grid (none if the grid isn't full or the word no longer fits). */
+  function showPath() {
+    const word = shownWord;
+    const path = isFull() && word ? findPath(currentGrid(), word) : null;
     pathCells = path ? path.map(([r, c]) => r * state.cols + c) : [];
     tiles.forEach((tile, i) => {
       tile.classList.toggle("path", pathCells.includes(i));
@@ -741,13 +709,19 @@
     line.setAttribute("points", points.join(" "));
     line.setAttribute("stroke-width", Math.max(3, tiles[0].offsetWidth * 0.12));
     svg.appendChild(line);
+
+    // A small "1" in the top-left corner of the first letter's square.
+    const start = tiles[pathCells[0]];
+    const size = Math.max(9, start.offsetWidth * 0.24);
+    const num = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    num.setAttribute("class", "path-num");
+    num.setAttribute("x", start.offsetLeft + start.offsetWidth * 0.12);
+    num.setAttribute("y", start.offsetTop + start.offsetWidth * 0.1 + size * 0.8);
+    num.setAttribute("font-size", size);
+    num.textContent = "1";
+    svg.appendChild(num);
   }
   new ResizeObserver(drawPath).observe(boardEl);
-
-  $("search-input").addEventListener("input", runSearch);
-  $("search-input").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") $("search-input").blur(); // close the phone keyboard
-  });
 
   // Grids bigger than SQUARE_ONLY_ABOVE must be square, so changing one size can change the other.
   function changeSize(changed, other) {
@@ -766,7 +740,7 @@
       removed: Array(state.rows * state.cols).fill(false),
       example: false,
     };
-    $("search-input").value = "";
+    shownWord = "";
     solvedKey = null;
     foundWords = new Set();
     crossedWords = new Set();
@@ -853,7 +827,7 @@
       section.append(h, list);
       container.appendChild(section);
     }
-    runSearch(); // re-mark the highlighted word in the new list
+    showPath(); // re-mark the highlighted word in the new list
   }
 
   function updateSummary() {
@@ -862,13 +836,13 @@
       if (w.length > longest.length || (w.length === longest.length && w < longest)) longest = w;
     }
     let text = longest
-      ? `Longest: <strong>${longest}</strong> (${longest.length} letters). Click a word to see its path; double-click to cross it out.`
+      ? `Longest: <strong>${longest}</strong> (${longest.length} letters). Click a word to show or hide its path; double-click to cross it out.`
       : "";
     if (crossedWords.size) text += ` ${crossedWords.size.toLocaleString()} crossed out.`;
     $("results-summary").innerHTML = text;
   }
 
-  // Clicking a word shows its path in the grid; double-clicking (or double-tapping) crosses it out or back in.
+  // Clicking a word shows its path in the grid, and clicking it again hides it; double-clicking (or double-tapping) crosses it out or back in.
   // Double-clicks are timed here because phones don't reliably send dblclick for a double tap.
   const DOUBLE_CLICK_MS = 350;
   let lastClick = { word: null, time: 0 };
@@ -885,12 +859,21 @@
       button.setAttribute("aria-pressed", crossedWords.has(w));
       updateSummary();
       clearTimeout(scrollTimer); // stay on the list after crossing out
+      // The first click of the double-click toggled the path; put it back the way it was.
+      shownWord = lastClick.shownBefore;
+      showPath();
       lastClick = { word: null, time: 0 }; // a third click starts over
       return;
     }
-    lastClick = { word: w, time: now };
-    $("search-input").value = w;
-    runSearch();
+    lastClick = { word: w, time: now, shownBefore: shownWord };
+    // A single click shows this word's path, or hides it if it's already showing.
+    const showing = shownWord === w && pathCells.length > 0;
+    shownWord = showing ? "" : w;
+    showPath();
+    if (!shownWord) {
+      clearTimeout(scrollTimer); // nothing to scroll to
+      return;
+    }
     // On phones the grid is above the list: scroll up to it, but only once a second tap can't follow.
     clearTimeout(scrollTimer);
     if (!wideQuery.matches) {
@@ -954,17 +937,25 @@
     }
   }
 
+  // Messages under the request box disappear after 15 seconds.
+  const REQUEST_MSG_MS = 15000;
+  let requestMsgTimer = null;
+  function say(text) {
+    clearTimeout(requestMsgTimer);
+    $("request-msg").textContent = text;
+    if (text) requestMsgTimer = setTimeout(() => { $("request-msg").textContent = ""; }, REQUEST_MSG_MS);
+  }
+
   $("request-input").addEventListener("input", () => {
     const box = $("request-input");
     const clean = cleanFilter(box.value);
     if (box.value !== clean) box.value = clean; // letters only
-    $("request-msg").textContent = "";
+    say("");
   });
 
   $("request-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const word = cleanFilter($("request-input").value);
-    const say = (text) => { $("request-msg").textContent = text; };
     if (!word) return say("Type a word first.");
     if (word.length < 4) return say("Words need at least 4 letters.");
     if (bank && bank.words.has(word)) {

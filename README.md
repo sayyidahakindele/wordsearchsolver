@@ -11,8 +11,7 @@ It runs entirely in the browser: plain HTML, CSS and JavaScript, deployed to Git
 - Grids from 4×4 up to 20×20, chosen from drop-downs. Any shape works up to 9×9; anything larger has to be square, so changing one size changes the other.
 - Words can run in all 8 directions, including diagonals, and each square is used at most once per word.
 - Remove a square to mark it as a gap that no word can pass through: double-click it, or double-tap or press and hold on a phone. Do it again to restore the square with its letter.
-- **Find a word:** once the grid is full, type a word to see its path. The squares light up and a line joins them in order, starting from the outlined square.
-- The word list appears beside the grid (below it on phones), grouped by length or by first letter. Click a word to see its path; double-click it to cross it out, and again to bring it back.
+- The word list appears beside the grid (below it on phones), grouped by length or by first letter. Click a word to see its path: the squares light up and a line joins them in order, starting from the outlined square. Click it again to hide the path. Double-click a word to cross it out, and again to bring it back.
 - If you change the grid after solving, a note says the list is out of date until you solve again.
 - Light and dark mode. It follows your device's setting until you pick one with the button.
 - Remembers your grid between visits.

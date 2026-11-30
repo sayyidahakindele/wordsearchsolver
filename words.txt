@@ -31505,6 +31505,7 @@ corotates
 corotating
 corotation
 corotations
+corp
 corpora
 corporal
 corporalities

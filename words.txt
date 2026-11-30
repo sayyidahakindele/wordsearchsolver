@@ -15046,6 +15046,7 @@ blameworthiness
 blameworthy
 blaming
 blams
+blanc
 blanch
 blanched
 blancher

@@ -995,6 +995,7 @@ acentric
 acephalous
 acequia
 acequias
+acer
 acerate
 acerated
 acerb
